@@ -1,0 +1,63 @@
+services:
+  backend:
+    build: ./backend  # 指向有 Dockerfile 的 Python 目录
+    volumes:
+      - ./backend:/app
+      - ~/.smarttr:/data/smarttr
+    environment:
+      - AGENT_CONFIG_PATH=/data/smarttr/agent_config.json
+      - POSTGRES_SERVER=db
+      - REDIS_SERVER=redis://cache
+    ports:
+      - "8080:8080"
+  frontend:
+    build: ./frontend
+    user: "root"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports:
+      - "3000:3000"
+    environment:
+      # 🔥 将 Docker 内部后端的服务名和端口注入进去，覆盖 localhost
+      - VITE_PROXY_TARGET=http://backend:8080
+    command: "npm run dev -- --host 0.0.0.0"
+
+  # PostgreSQL + pgvector 数据库
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: fastapi-db
+    ports:
+      - "5432:5432" # 格式 [宿主机端口]:[容器内端口]
+    environment:
+      - POSTGRES_USER=xzt
+      - POSTGRES_PASSWORD=qwer123
+      - POSTGRES_DB=agent-memory
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U xzt -d agent-memory"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Redis 缓存
+  cache:
+    # 替换为内置 RedisJSON 的官方镜像（兼容 alpine，体积约 150MB）
+    image: redis/redis-stack:latest
+    container_name: fastapi-redis
+    ports:
+      - "6379:6379"
+      - "8001:8001"       # Redis Insight 可视化端口（可选，用于调试）
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  postgres_data:
+  redis_data:
+

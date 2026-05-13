@@ -1,0 +1,31 @@
+# 忽略 Python 字节码缓存
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# 忽略本地虚拟环境 (如果你的虚拟环境在项目内)
+.venv/
+venv/
+env/
+.env
+*.env
+backend/.env
+backend/app/service/langgraph/.env
+
+# 忽略 IDE 配置
+.vscode/
+.idea/
+.next
+
+# 依赖库
+node_modules/
+
+# 忽略日志文件夹
+SMART_LOG/
+
+.langgraph_api/
+Multi_Agents.egg-info/
+alembic/
+alembic.ini
+.devcontainer/

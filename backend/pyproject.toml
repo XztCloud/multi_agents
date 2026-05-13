@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "Multi_Agents"
+dynamic = ["version"]
+authors = [
+    {name = "Zhitao Xiang"}
+]
+description = "Multi Agents Work Hard"
+readme = "README.md"
+requires-python = ">=3.10"
+
+dependencies = []
+
+
+[project.scripts]
+smartTR-init = "app.main:init"
+smartTR-server = "app.main:main"
+smartTR-test = "app.main:test"
+multi_agent = "app.main:multi_agent"
+
+[tool.setuptools]
+packages = ["app"] 

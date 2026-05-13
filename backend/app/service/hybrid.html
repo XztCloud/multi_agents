@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FastAPI + Celery + SSE 混合方案演示</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #0f0f23 0%, #1a1a3e 100%);
+            min-height: 100vh;
+            padding: 40px 20px;
+            color: #e0e0e0;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        
+        h1 {
+            text-align: center;
+            margin-bottom: 15px;
+            font-size: 2rem;
+            background: linear-gradient(90deg, #f093fb, #f5576c);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        
+        .subtitle {
+            text-align: center;
+            color: #888;
+            margin-bottom: 40px;
+        }
+        
+        .architecture {
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .architecture h3 {
+            color: #f5576c;
+            margin-bottom: 15px;
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        .flow-diagram {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 15px;
+            flex-wrap: wrap;
+            padding: 10px 0;
+        }
+        
+        .flow-item {
+            background: rgba(255, 255, 255, 0.08);
+            padding: 12px 20px;
+            border-radius: 8px;
+            text-align: center;
+            font-size: 13px;
+        }
+        
+        .flow-item strong {
+            display: block;
+            color: #f093fb;
+            margin-bottom: 4px;
+        }
+        
+        .flow-arrow {
+            color: #666;
+            font-size: 20px;
+        }
+        
+        .demo-section {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 16px;
+            padding: 30px;
+            margin-bottom: 25px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        h2 {
+            margin-bottom: 20px;
+            color: #f093fb;
+            font-size: 1.2rem;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .form-group {
+            margin-bottom: 20px;
+        }
+        
+        label {
+            display: block;
+            margin-bottom: 8px;
+            color: #aaa;
+            font-size: 14px;
+        }
+        
+        input, textarea {
+            width: 100%;
+            padding: 12px 16px;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 8px;
+            background: rgba(0, 0, 0, 0.3);
+            color: #fff;
+            font-size: 14px;
+        }
+        
+        input:focus, textarea:focus {
+            outline: none;
+            border-color: #f5576c;
+        }
+        
+        textarea {
+            min-height: 80px;
+            resize: vertical;
+            font-family: inherit;
+        }
+        
+        .btn-group {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        
+        button {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        
+        .btn-primary {
+            background: linear-gradient(90deg, #f093fb, #f5576c);
+            color: #fff;
+        }
+        
+        .btn-primary:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 20px rgba(245, 87, 108, 0.4);
+        }
+        
+        .btn-danger {
+            background: #e74c3c;
+            color: #fff;
+        }
+        
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none !important;
+        }
+        
+        .output-container {
+            margin-top: 25px;
+        }
+        
+        .status-line {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 15px;
+        }
+        
+        .status-badge {
+            padding: 6px 16px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        
+        .status-idle { background: rgba(255,255,255,0.1); color: #888; }
+        .status-connected { background: rgba(52, 152, 219, 0.2); color: #3498db; }
+        .status-running { background: rgba(240, 147, 251, 0.2); color: #f093fb; animation: pulse 1.5s infinite; }
+        .status-complete { background: rgba(46, 204, 113, 0.2); color: #2ecc71; }
+        .status-error { background: rgba(231, 76, 60, 0.2); color: #e74c3c; }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+        
+        .task-id {
+            font-family: 'Monaco', monospace;
+            font-size: 11px;
+            color: #666;
+            background: rgba(0,0,0,0.3);
+            padding: 4px 10px;
+            border-radius: 4px;
+        }
+        
+        .progress-bar {
+            height: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+            overflow: hidden;
+            margin-bottom: 20px;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #f093fb, #f5576c);
+            width: 0%;
+            transition: width 0.3s;
+        }
+        
+        .log-container {
+            background: #0d0d1a;
+            border-radius: 8px;
+            padding: 16px;
+            max-height: 350px;
+            overflow-y: auto;
+            font-family: 'Monaco', 'Menlo', monospace;
+            font-size: 12px;
+            line-height: 1.7;
+        }
+        
+        .log-entry {
+            padding: 6px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            display: flex;
+            gap: 10px;
+        }
+        
+        .log-entry:last-child { border-bottom: none; }
+        
+        .log-time { color: #555; flex-shrink: 0; }
+        .log-event { 
+            color: #f093fb; 
+            flex-shrink: 0;
+            min-width: 80px;
+        }
+        .log-content { color: #ccc; word-break: break-all; }
+        
+        .result-box {
+            background: rgba(46, 204, 113, 0.1);
+            border-left: 3px solid #2ecc71;
+            padding: 16px;
+            margin-top: 15px;
+            border-radius: 0 8px 8px 0;
+            display: none;
+        }
+        
+        .result-box.show { display: block; }
+        
+        .result-box h4 {
+            color: #2ecc71;
+            margin-bottom: 10px;
+        }
+        
+        .info-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+            margin-top: 20px;
+        }
+        
+        .info-card {
+            background: rgba(255, 255, 255, 0.03);
+            padding: 20px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        
+        .info-card h4 {
+            color: #f093fb;
+            margin-bottom: 12px;
+            font-size: 0.9rem;
+        }
+        
+        .info-card ul {
+            list-style: none;
+            font-size: 13px;
+        }
+        
+        .info-card li {
+            padding: 6px 0;
+            color: #aaa;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        }
+        
+        .info-card li:last-child { border-bottom: none; }
+        
+        .info-card code {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+
+        .agent-card {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            padding: 20px;
+            transition: all 0.3s;
+            position: relative;
+            overflow: hidden;
+        }
+        .agent-card:hover {
+            border-color: rgba(245, 87, 108, 0.4);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+        }
+        .agent-card-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+        .agent-avatar {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            flex-shrink: 0;
+        }
+        .agent-card-info {
+            flex: 1;
+            min-width: 0;
+        }
+        .agent-card-name {
+            font-size: 16px;
+            font-weight: 600;
+            color: #fff;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .agent-card-role {
+            font-size: 12px;
+            color: #aaa;
+            margin-top: 2px;
+        }
+        .agent-status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+        .agent-status-dot.idle { background: #888; }
+        .agent-status-dot.busy { background: #f093fb; animation: pulse 1.5s infinite; }
+        .agent-status-dot.error { background: #e74c3c; }
+        .agent-card-desc {
+            font-size: 13px;
+            color: #999;
+            margin-bottom: 12px;
+            line-height: 1.5;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+        .agent-card-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+        .agent-tag {
+            padding: 3px 10px;
+            border-radius: 12px;
+            font-size: 11px;
+            background: rgba(255,255,255,0.08);
+            color: #bbb;
+        }
+        .agent-card-params {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px 16px;
+            font-size: 12px;
+            color: #777;
+            border-top: 1px solid rgba(255,255,255,0.06);
+            padding-top: 12px;
+        }
+        .agent-card-params span {
+            display: flex;
+            justify-content: space-between;
+        }
+        .agent-card-params .param-val {
+            color: #ccc;
+            font-family: 'Monaco', monospace;
+            font-size: 11px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>FastAPI + Celery + SSE 混合方案</h1>
+        <p class="subtitle">后台任务执行 + 实时进度推送</p>
+        
+        <!-- 架构图 -->
+        <div class="architecture">
+            <h3>架构流程</h3>
+            <div class="flow-diagram">
+                <div class="flow-item">
+                    <strong>客户端</strong>
+                    POST /task/ai
+                </div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-item">
+                    <strong>FastAPI</strong>
+                    提交任务
+                </div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-item">
+                    <strong>Redis</strong>
+                    任务队列
+                </div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-item">
+                    <strong>Celery</strong>
+                    Worker 执行
+                </div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-item">
+                    <strong>Redis Pub/Sub</strong>
+                    发布进度
+                </div>
+                <span class="flow-arrow">→</span>
+                <div class="flow-item">
+                    <strong>SSE</strong>
+                    实时推送
+                </div>
+            </div>
+        </div>
+
+        <!-- 创建Agent -->
+        <div class="demo-section">
+            <h2>👹 创建 Agent</h2>
+            
+            <div class="form-group">
+                <label>名称</label>
+                <input type="text" id="name" minlength="1" maxlength="20">
+                <label>角色</label>
+                <input type="text" id="role" minlength="1" maxlength="20">
+                <label>描述</label>
+                <textarea type="text" id="description"></textarea>
+                <label>color</label>
+                <input type="text" id="color" minlength="1" maxlength="20">
+                <label>emoji</label>
+                <input type="text" id="emoji" minlength="1" maxlength="20">
+                <label>vibe</label>
+                <input type="text" id="vibe" minlength="1" maxlength="512">
+                <label>tools</label>
+                <input type="text" id="tools" minlength="1" maxlength="256">
+            </div>
+            <div class="form-group">
+                <label>max_iterations</label>
+                <input value=40 type="number" id="max_iterations" min="1" max="80">
+                <label>max_context_length</label>
+                <input value=8192 type="number" id="max_context_length" min="1" max="96000">
+                <label>temperature</label>
+                <input value=0.1 type="number" id="temperature" min="1" max="96000">
+                <label>retry_count</label>
+                <input value=3 type="number" id="retry_count" min="1" max="10">
+                <label>model_name</label>
+                <input type="text" id="model_name" minlength="1" maxlength="128">
+                <label>api_key</label>
+                <input type="text" id="api_key" minlength="1" maxlength="256">
+                <label>api_endpoint</label>
+                <input type="text" id="api_endpoint" minlength="1" maxlength="256">
+            </div>
+            <div class="form-group">
+                <label>system_prompt</label>
+                <textarea type="text" id="system_prompt"></textarea>
+            </div>
+
+            <div class="btn-group">
+                <button class="btn-primary" id="agent_create">创建角色</button>
+                <button class="btn-danger" id="agent_cancel" disabled>撤销任务</button>
+            </div>
+        </div>
+
+        <div class="demo-section">
+            <h2>👻 查看 Agent</h2>
+            <div class="form-group" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+                <div style="flex:1;min-width:120px;">
+                    <label>角色筛选</label>
+                    <input type="text" id="filter-role" placeholder="如：产品经理">
+                </div>
+                <div style="min-width:80px;">
+                    <label>每页数量</label>
+                    <input type="number" id="filter-limit" value="20" min="1" max="100">
+                </div>
+                <div style="min-width:80px;">
+                    <label>排序字段</label>
+                    <select id="filter-sort-by" style="width:100%;padding:12px 16px;border:1px solid rgba(255,255,255,0.15);border-radius:8px;background:rgba(0,0,0,0.3);color:#fff;font-size:14px;">
+                        <option value="created_at">创建时间</option>
+                        <option value="name">名称</option>
+                        <option value="role">角色</option>
+                        <option value="updated_at">更新时间</option>
+                    </select>
+                </div>
+                <div style="min-width:80px;">
+                    <label>排序方向</label>
+                    <select id="filter-sort-order" style="width:100%;padding:12px 16px;border:1px solid rgba(255,255,255,0.15);border-radius:8px;background:rgba(0,0,0,0.3);color:#fff;font-size:14px;">
+                        <option value="desc">降序</option>
+                        <option value="asc">升序</option>
+                    </select>
+                </div>
+            </div>
+            <div class="btn-group" style="margin-top:16px;">
+                <button class="btn-primary" id="list_agents">获取 Agent 列表</button>
+            </div>
+            <div id="agents-result-container" style="margin-top:20px;display:none;">
+                <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+                    <span style="color:#aaa;font-size:13px;">共 <strong id="agents-total" style="color:#f093fb;">0</strong> 个 Agent</span>
+                </div>
+                <div id="agents-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;"></div>
+            </div>
+        </div>
+        
+        <!-- AI 任务 -->
+        <div class="demo-section">
+            <h2>🤖 AI 处理任务</h2>
+            
+            <div class="form-group">
+                <label>提示词</label>
+                <textarea id="ai-prompt">请分析 Python 异步编程的核心优势和适用场景</textarea>
+            </div>
+            
+            <div class="form-group">
+                <label>处理步骤数 (1-20)</label>
+                <input type="number" id="ai-steps" value="5" min="1" max="20">
+            </div>
+            
+            <div class="btn-group">
+                <button class="btn-primary" id="ai-start">创建任务并订阅进度</button>
+                <button class="btn-danger" id="ai-revoke" disabled>撤销任务</button>
+            </div>
+            
+            <div class="output-container">
+                <div class="status-line">
+                    <span class="status-badge status-idle" id="ai-status">空闲</span>
+                    <span class="task-id" id="ai-task-id">-</span>
+                </div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="ai-progress"></div>
+                </div>
+                <div class="log-container" id="ai-log"></div>
+                <div class="result-box" id="ai-result">
+                    <h4>✅ 任务完成</h4>
+                    <pre id="ai-result-content"></pre>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 长任务 -->
+        <div class="demo-section">
+            <h2>⏱️ 长任务处理</h2>
+            
+            <div class="form-group">
+                <label>任务名称</label>
+                <input type="text" id="long-name" value="数据分析任务">
+            </div>
+            
+            <div class="form-group">
+                <label>持续时间（秒）</label>
+                <input type="number" id="long-duration" value="10" min="1" max="60">
+            </div>
+            
+            <div class="btn-group">
+                <button class="btn-primary" id="long-start">创建任务</button>
+            </div>
+            
+            <div class="output-container">
+                <div class="status-line">
+                    <span class="status-badge status-idle" id="long-status">空闲</span>
+                    <span class="task-id" id="long-task-id">-</span>
+                </div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="long-progress"></div>
+                </div>
+                <div class="log-container" id="long-log"></div>
+            </div>
+        </div>
+        
+        <!-- 说明 -->
+        <div class="info-grid">
+            <div class="info-card">
+                <h4>方案优势</h4>
+                <ul>
+                    <li>✓ 任务在 Worker 执行，不阻塞 API</li>
+                    <li>✓ 实时进度推送，无需轮询</li>
+                    <li>✓ 任务持久化，支持重试</li>
+                    <li>✓ 可横向扩展 Worker</li>
+                </ul>
+            </div>
+            
+            <div class="info-card">
+                <h4>适用场景</h4>
+                <ul>
+                    <li>• AI 模型推理（LLM、图像生成）</li>
+                    <li>• 大文件处理</li>
+                    <li>• 批量数据处理</li>
+                    <li>• 报表生成</li>
+                </ul>
+            </div>
+            
+            <div class="info-card">
+                <h4>启动命令</h4>
+                <ul>
+                    <li><code>docker-compose up -d</code></li>
+                    <li><code>uvicorn main_hybrid:app --reload</code></li>
+                    <li><code>celery -A celery_app worker -l info</code></li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 当前任务信息
+        let currentTaskId = null;
+        let eventSource = null;
+        
+        function getTime() {
+            return new Date().toLocaleTimeString();
+        }
+        
+        function addLog(containerId, event, content) {
+            const container = document.getElementById(containerId);
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            entry.innerHTML = `
+                <span class="log-time">${getTime()}</span>
+                <span class="log-event">[${event}]</span>
+                <span class="log-content">${typeof content === 'object' ? JSON.stringify(content) : content}</span>
+            `;
+            container.appendChild(entry);
+            container.scrollTop = container.scrollHeight;
+        }
+        
+        function updateStatus(elementId, status, text) {
+            const el = document.getElementById(elementId);
+            el.className = `status-badge status-${status}`;
+            el.textContent = text;
+        }
+        
+        function startAITask() {
+            const prompt = document.getElementById('ai-prompt').value;
+            const steps = parseInt(document.getElementById('ai-steps').value);
+            
+            // 清理
+            document.getElementById('ai-log').innerHTML = '';
+            document.getElementById('ai-progress').style.width = '0%';
+            document.getElementById('ai-result').classList.remove('show');
+            
+            // 创建任务
+            fetch('/api/v1/task/ai', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({prompt, max_steps: steps})
+            })
+            .then(r => r.json())
+            .then(data => {
+                currentTaskId = data.task_id;
+                document.getElementById('ai-task-id').textContent = data.task_id;
+                updateStatus('ai-status', 'connected', '已连接');
+                document.getElementById('ai-start').disabled = true;
+                document.getElementById('ai-revoke').disabled = false;
+                
+                addLog('ai-log', 'CREATED', `任务已创建: ${data.task_id}`);
+                
+                // 订阅进度
+                subscribeProgress(data.task_id, 'ai');
+            })
+            .catch(err => {
+                updateStatus('ai-status', 'error', '错误');
+                addLog('ai-log', 'ERROR', err.message);
+            });
+        }
+        
+        function subscribeProgress(taskId, prefix) {
+            eventSource = new EventSource(`/api/v1/task/${taskId}/stream`);
+            
+            eventSource.addEventListener('connected', (e) => {
+                const data = JSON.parse(e.data);
+                addLog(`${prefix}-log`, 'CONNECTED', 'SSE 连接已建立');
+                updateStatus(`${prefix}-status`, 'running', '处理中');
+            });
+            
+            eventSource.addEventListener('start', (e) => {
+                const data = JSON.parse(e.data);
+                addLog(`${prefix}-log`, 'START', `任务开始，共 ${data.total_steps || data.duration || '?'} 步`);
+            });
+            
+            eventSource.addEventListener('progress', (e) => {
+                const data = JSON.parse(e.data);
+                const progress = data.progress || 0;
+                document.getElementById(`${prefix}-progress`).style.width = `${progress}%`;
+                
+                const msg = data.message || data.detail || `进度: ${progress}%`;
+                addLog(`${prefix}-log`, 'PROGRESS', msg);
+            });
+            
+            eventSource.addEventListener('content', (e) => {
+                const data = JSON.parse(e.data);
+                addLog(`${prefix}-log`, 'CONTENT', data.content);
+            });
+            
+            eventSource.addEventListener('complete', (e) => {
+                const data = JSON.parse(e.data);
+                addLog(`${prefix}-log`, 'COMPLETE', data.result || '任务完成');
+                updateStatus(`${prefix}-status`, 'complete', '完成');
+                document.getElementById(`${prefix}-progress`).style.width = '100%';
+                
+                // 显示结果
+                if (data.metadata) {
+                    const resultBox = document.getElementById(`${prefix}-result`);
+                    if (resultBox) {
+                        resultBox.classList.add('show');
+                        document.getElementById(`${prefix}-result-content`).textContent = 
+                            JSON.stringify(data, null, 2);
+                    }
+                }
+                
+                document.getElementById(`${prefix}-start`).disabled = false;
+                document.getElementById(`${prefix}-revoke`)?.setAttribute('disabled', true);
+                
+                eventSource.close();
+            });
+            
+            eventSource.addEventListener('revoked', (e) => {
+                const data = JSON.parse(e.data);
+                addLog(`${prefix}-log`, 'REVOKED', data.message);
+                updateStatus(`${prefix}-status`, 'idle', '已撤销');
+                document.getElementById(`${prefix}-start`).disabled = false;
+                document.getElementById(`${prefix}-revoke`).disabled = true;
+                eventSource.close();
+            });
+            
+            eventSource.addEventListener('error', (e) => {
+                addLog(`${prefix}-log`, 'ERROR', '连接错误');
+                updateStatus(`${prefix}-status`, 'error', '错误');
+                eventSource.close();
+            });
+        }
+        
+        function revokeTask() {
+            if (!currentTaskId) return;
+            
+            fetch(`api/v1/task/${currentTaskId}`, {method: 'DELETE'})
+            .then(r => r.json())
+            .then(data => {
+                addLog('ai-log', 'REVOKE', data.message);
+            });
+        }
+        
+        function startLongTask() {
+            const name = document.getElementById('long-name').value;
+            const duration = parseInt(document.getElementById('long-duration').value);
+            
+            document.getElementById('long-log').innerHTML = '';
+            document.getElementById('long-progress').style.width = '0%';
+            
+            fetch('api/v1/task/long', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({task_name: name, duration})
+            })
+            .then(r => r.json())
+            .then(data => {
+                document.getElementById('long-task-id').textContent = data.task_id;
+                updateStatus('long-status', 'connected', '已连接');
+                document.getElementById('long-start').disabled = true;
+                
+                addLog('long-log', 'CREATED', `任务已创建: ${data.task_id}`);
+                subscribeProgress(data.task_id, 'long');
+            });
+        }
+
+        function createAgent() {
+            const name = document.getElementById('name').value;
+            const role = document.getElementById('role').value;
+            const description = document.getElementById('description').value;
+            const color = document.getElementById('color').value;
+            const emoji = document.getElementById('emoji').value;
+            const vibe = document.getElementById('vibe').value;
+            const tools = document.getElementById('tools').value;
+            const max_iterations = document.getElementById('max_iterations').value;
+            const max_context_length = document.getElementById('max_context_length').value;
+            const temperature = document.getElementById('temperature').value;
+            const retry_count = document.getElementById('retry_count').value;
+            const model_name = document.getElementById('model_name').value;
+            const api_key = document.getElementById('api_key').value;
+            const api_endpoint = document.getElementById('api_endpoint').value;
+            const system_prompt = document.getElementById('system_prompt').value;
+
+            fetch('/api/v1/agent', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    name: name,
+                    role: role,
+                    description: description,
+                    color: color,
+                    emoji: emoji,
+                    vibe: vibe,
+                    tools: tools,
+                    max_iterations: max_iterations,
+                    max_context_length: max_context_length,
+                    temperature: temperature,
+                    retry_count: retry_count,
+                    model_name: model_name,
+                    api_key: api_key,
+                    api_endpoint: api_endpoint,
+                    system_prompt: system_prompt
+                })
+            })
+            .then(r => r.json())
+            .then(data => {
+                // document.getElementById('long-task-id').textContent = data.task_id;
+                // updateStatus('long-status', 'connected', '已连接');
+                // document.getElementById('long-start').disabled = true;
+                
+                // addLog('long-log', 'CREATED', `任务已创建: ${data.task_id}`);
+                // subscribeProgress(data.task_id, 'long');
+            });
+        }
+
+        
+        function fetchAgents() {
+            const role = document.getElementById('filter-role').value;
+            const limit = document.getElementById('filter-limit').value;
+            const sortBy = document.getElementById('filter-sort-by').value;
+            const sortOrder = document.getElementById('filter-sort-order').value;
+
+            const params = new URLSearchParams();
+            params.set('limit', limit);
+            params.set('sort_by', sortBy);
+            params.set('sort_order', sortOrder);
+            if (role) params.set('role', role);
+
+            const btn = document.getElementById('list_agents');
+            btn.disabled = true;
+            btn.textContent = '加载中...';
+
+            fetch(`/api/v1/agent?${params.toString()}`, {
+                method: 'GET',
+                headers: {'Content-Type': 'application/json'},
+            })
+            .then(r => {
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                return r.json();
+            })
+            .then(data => {
+                renderAgentList(data);
+            })
+            .catch(err => {
+                const container = document.getElementById('agents-list');
+                container.innerHTML = `<div style="color:#e74c3c;grid-column:1/-1;text-align:center;padding:30px;">请求失败: ${err.message}</div>`;
+                document.getElementById('agents-result-container').style.display = 'block';
+            })
+            .finally(() => {
+                btn.disabled = false;
+                btn.textContent = '获取 Agent 列表';
+            });
+        }
+
+        function renderAgentList(agents) {
+            const container = document.getElementById('agents-list');
+            const resultContainer = document.getElementById('agents-result-container');
+            const totalEl = document.getElementById('agents-total');
+
+            resultContainer.style.display = 'block';
+            totalEl.textContent = agents.length;
+
+            if (!agents || agents.length === 0) {
+                container.innerHTML = `<div style="color:#888;grid-column:1/-1;text-align:center;padding:30px;">暂无 Agent 数据</div>`;
+                return;
+            }
+
+            container.innerHTML = agents.map(agent => {
+                const tools = safeParseJSON(agent.tools, []);
+                const skills = safeParseJSON(agent.skills, []);
+                const statusClass = (agent.status || 'idle').toLowerCase();
+                const avatarBg = agent.color || '#333';
+                const createdAt = agent.created_at ? new Date(agent.created_at).toLocaleString('zh-CN') : '-';
+
+                return `
+                <div class="agent-card">
+                    <div class="agent-card-header">
+                        <div class="agent-avatar" style="background:${avatarBg};">
+                            ${agent.emoji || '🤖'}
+                        </div>
+                        <div class="agent-card-info">
+                            <div class="agent-card-name" title="${escapeHtml(agent.name)}">${escapeHtml(agent.name)}</div>
+                            <div class="agent-card-role">${escapeHtml(agent.role || '')}</div>
+                        </div>
+                        <div class="agent-status-dot ${statusClass}" title="${agent.status || 'idle'}"></div>
+                    </div>
+                    ${agent.description ? `<div class="agent-card-desc">${escapeHtml(agent.description)}</div>` : ''}
+                    <div class="agent-card-meta">
+                        ${agent.expertise_domain ? `<span class="agent-tag">🎯 ${escapeHtml(agent.expertise_domain)}</span>` : ''}
+                        ${agent.dialogue_style ? `<span class="agent-tag">💬 ${escapeHtml(agent.dialogue_style)}</span>` : ''}
+                        ${agent.model_name ? `<span class="agent-tag">🧠 ${escapeHtml(agent.model_name)}</span>` : ''}
+                        ${tools.length > 0 ? tools.slice(0, 3).map(t => `<span class="agent-tag">🔧 ${escapeHtml(t)}</span>`).join('') : ''}
+                        ${tools.length > 3 ? `<span class="agent-tag">+${tools.length - 3}</span>` : ''}
+                    </div>
+                    <div class="agent-card-params">
+                        <span>温度 <em class="param-val">${agent.temperature ?? '-'}</em></span>
+                        <span>上下文 <em class="param-val">${agent.max_context_length ?? '-'}</em></span>
+                        <span>迭代 <em class="param-val">${agent.max_iterations ?? '-'}</em></span>
+                        <span>重试 <em class="param-val">${agent.retry_count ?? '-'}</em></span>
+                        <span>超时 <em class="param-val">${agent.timeout_seconds ?? '-'}s</em></span>
+                        <span>创建 <em class="param-val">${createdAt}</em></span>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function safeParseJSON(str, fallback) {
+            if (!str) return fallback;
+            try { return JSON.parse(str); } catch { return fallback; }
+        }
+
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+        
+        // 绑定事件
+        document.getElementById('ai-start').addEventListener('click', startAITask);
+        document.getElementById('ai-revoke').addEventListener('click', revokeTask);
+        document.getElementById('long-start').addEventListener('click', startLongTask);
+        document.getElementById('agent_create').addEventListener('click', createAgent);
+        document.getElementById('list_agents').addEventListener('click', fetchAgents);
+    </script>
+</body>
+</html>
