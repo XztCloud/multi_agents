@@ -16,7 +16,7 @@ import traceback
 from typing import Annotated, Any, List, Literal, Optional, TypedDict
 import uuid
 from langchain.agents import AgentState, create_agent 
-from langchain_openai import ChatOpenAI
+from langchain_anthropic import ChatAnthropic
 from langchain.agents.middleware import (
     AgentMiddleware,
     ClearToolUsesEdit,
@@ -67,6 +67,8 @@ global_file_tools = AsyncFileToolkit().get_tools()
 global_shell_tools = ShellToolkit().get_tools()
 global_web_tools = WebSearchToolkit().get_tools() + WebFetchToolkit().get_tools()
 global_old_summary = None # 用于保存上一次的摘要内容，避免重复保存同一内容到数据库
+
+# global_usage_tokens = 0
 
 class MySummarizationMiddleware(SummarizationMiddleware):
 
@@ -326,27 +328,34 @@ async def after_model_option(state: CustomAgentState, runtime: Runtime) -> Optio
             m = messages[-1]
             
             await save_message(m, conversation_id)
-            usage_tokens = 'unknow'
+            usage_tokens = 0
             if hasattr(m, 'usage_metadata'):
-                usage_tokens = m.usage_metadata.get('total_tokens', 'unknow')
+                usage_tokens = m.usage_metadata.get('total_tokens', 0)
                 logger.info(f'useage tokens: {usage_tokens}')
-            if hasattr(m, 'response_metadata') and usage_tokens != 'unknow':
-                finish_reason = m.response_metadata.get('finish_reason', None)
-                if 'answer_useage' not in runtime.context:
-                    runtime.context['answer_useage'] = 0
-                if finish_reason != 'stop':
-                    runtime.context['answer_useage'] += usage_tokens
+            if hasattr(m, 'response_metadata') and usage_tokens != 0:
+                # global global_usage_tokens
+                finish_reason = m.response_metadata.get('stop_reason', None)
+                # print(f'state: {state}, type is {type(state)}')
+                all_usage_tokens = state.get('once_usage', 0) 
+                all_usage_tokens += usage_tokens
+                print(f'this conversation tokens: {all_usage_tokens}')
+                
+                if finish_reason not in ["end_turn", "max_tokens", "stop_sequence"]:
+                    return {'once_usage': all_usage_tokens}
                 else:
-                    runtime.context['answer_useage'] += usage_tokens
-                    print(f'this conversation tokens: {runtime.context['answer_useage']}')
-                    runtime.stream_writer({
+                # if finish_reason not in ["end_turn", "max_tokens", "stop_sequence"]:
+                    # state['once_usage'
+                    from langgraph.config import get_stream_writer 
+                    writer = get_stream_writer()
+                    # state['once_usage'] += usage_tokens
+                    payload = {
                         "type": "usage",
-                        "data": {
-                            "total": runtime.context['answer_useage']
-                        }
-                    })
-                    runtime.context['answer_useage'] = 0
-            
+                        "data": usage_tokens
+                    }
+                    writer(json.dumps(payload))
+                    # global_usage_tokens = 0
+                    return {'once_usage': 0}
+
     except Exception as e:
         logger.error(e)
     logger.info('****************after_model_option end\n')
@@ -482,7 +491,7 @@ class SmartAgent:
             # 1. 构建模型
             self.agent_config = load_config().agent_config
             kwrags = self.check_llm_params()
-            self.base_model = ChatOpenAI(**kwrags)
+            self.base_model = ChatAnthropic(**kwrags)
             
              # TODO: 做模型自动切换，需要多个 provider_config
 
@@ -503,6 +512,7 @@ class SmartAgent:
             if not workspace.exists():
                 logger.info(f'root_path not exists.....')
                 workspace.mkdir(parents=True, exist_ok=True)
+            print(f'agent workspace path: {workspace}')
             
             # git_bash_path = r"C:\Program Files\Git\bin\bash.exe" if platform.system() == "Windows" else "/bin/bash"
             
@@ -525,10 +535,9 @@ class SmartAgent:
                     ContextEditingMiddleware(
                         edits=[
                             ClearToolUsesEdit(
-                                trigger=int(load_config().agent_config.llm_config.trigger_summary_tokens * 0.8),
-                                keep=5,
-                                placeholder="[Tool output omitted for brevity]",
-                                exclude_tools='read_file'
+                                trigger=int(load_config().agent_config.llm_config.trigger_summary_tokens * 0.3),
+                                keep=3,
+                                placeholder="[Tool output omitted for brevity]"
                             ),
                         ],
                     ),
@@ -540,11 +549,17 @@ class SmartAgent:
                     FilesystemFileSearchMiddleware(
                         root_path=str(workspace),
                         use_ripgrep=True,
+                        max_file_size_mb=1
                     ),
+                    # ShellToolMiddleware(
+                    #     workspace_root=str(workspace),
+                    #     execution_policy=HostExecutionPolicy(),
+                    # ),
                     global_retry, 
-                    shell_retry,
+                    # shell_retry,
                     TodoListMiddleware(),
                     after_model_option,
+                    
                     # LLMToolSelectorMiddleware(
                     #     model=self.select_tool_model,
                     #     max_tools=8,
@@ -581,25 +596,29 @@ class SmartAgent:
             "base_url":provider_config.api_base,
             "api_key":provider_config.api_key,
             'stream_usage':True,
-            'extra_body': {
-                "thinking": {
-                    "type": "enabled"  # 开启深度思考模式
-                }
+            'thinking':{
+                "type": "enabled",                # 必须填 "enabled"
+                "budget_tokens": 10000            # 设置用于思考的 token 上限 (2048-16384)
             },
+            # 'extra_body': {
+            #     "thinking": {
+            #         "type": "enabled"  # 开启深度思考模式
+            #     }
+            # },
         }
 
-        self.summary_model = ChatOpenAI(
-            model='deepseek-v4-flash',
+        self.summary_model = ChatAnthropic(
+            model='deepseek-v4-pro',
             base_url='https://api.deepseek.com',
             api_key='sk-b4cec12f1e2b4923b5513110cd3bdbb9',
             extra_body={
                 "thinking": {
-                    "type": "disabled"  # 开启深度思考模式
+                    "type": "enabled"  # 开启深度思考模式
                 }
             },
         )
 
-        self.select_tool_model = ChatOpenAI(
+        self.select_tool_model = ChatAnthropic(
             model=self.agent_config.llm_config.model_name,
             temperature=1.0,
             # max_tokens=8192,
@@ -641,7 +660,7 @@ class SmartAgent:
                     'user_id': user_id,
                 },
                 config=run_config,
-                version="v2",
+                version="v2", # v2 降级，防止Type is not msgpack serializable: Send
             ):
                 # print(f'item is {item}, type is {type(item)}')
                 
@@ -653,16 +672,34 @@ class SmartAgent:
                     if isinstance(data, tuple) and len(data) > 0:
                         chunk = data[0]
                         if isinstance(chunk, AIMessageChunk):
-                            yield chunk.content
+                            content = chunk.content
+                            if isinstance(content, str):
+                                yield content
+
+                            elif isinstance(content, list):
+                                for part in content:
+                                    if isinstance(part, dict):
+                                        text = part.get("text")
+                                        if text:
+                                            yield text
+
+                            else:
+                                yield ''
                         else:
                             logger.warning(f'chunk is not AIMessageChunk, check it.')
                 elif event_type == 'custom':
                     custom_data = item.get("data")
-                    if custom_data.get("type", None) == "usage":
-                        import json
-                        usage_str = json.dumps(custom_data["data"])
-                        # 发送给前端，可以加个前缀区分，或者定义特殊的 event
-                        yield f"\nevent: usage\ndata: {usage_str}"
+                    print(f'custom_data: {custom_data}')
+                    # try:
+                    #     json_data = json.loads(custom_data)
+                    #     if json_data.get("type", None) == "usage":
+                    #         # import json
+                    #         # usage_str = json.dumps(custom_data["data"])
+                    #         # 发送给前端，可以加个前缀区分，或者定义特殊的 event
+                    #         yield f"\n{custom_data}"
+                    # except Exception as e:
+                    #     logger.warnging(f'loads custom data failed. {e}')
+                    yield f"\n{custom_data}"
                 yield ''
         except Exception as e:
             logger.error(f"Execution Error: {e}") # 这里会显示具体的错误信息，如 "Access Denied" 或 "File not found"

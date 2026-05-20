@@ -5,7 +5,7 @@ import operator
 from pathlib import Path
 from re import S
 import sys
-from turtle import st
+# from turtle import st
 from typing import Annotated, Any, Dict, List, Optional, TypedDict
 # from typing_extensions import TypedDict
 import uuid
@@ -47,18 +47,18 @@ class DevelopmentWorkflow:
         self.graph = StateGraph(GraphState, context_schema=Context)
         self.store_manager = None
         self.store = None
-        self._init_store()
-        self._setup_workflow()
+        # self._init_store()
+        # self._setup_workflow()
 
-    def _init_store(self):
+    async def _init_store(self):
         try:
             embed = DashScopeEmbeddings(
                 model="text-embedding-v4",
                 dashscope_api_key="sk-e4fd134777684340b5d1602b46408171",
             )
+            _config = load_config()
+            store_uri = f"postgresql://{_config.POSTGRES_USER}:{_config.POSTGRES_PASSWORD}@{_config.POSTGRES_SERVER}:{_config.POSTGRES_PORT}/{_config.POSTGRES_DB}?sslmode=disable"
             if sys.platform == 'win32':
-                _config = load_config()
-                store_uri = f"postgresql://{_config.POSTGRES_USER}:{_config.POSTGRES_PASSWORD}@{_config.POSTGRES_SERVER}:{_config.POSTGRES_PORT}/{_config.POSTGRES_DB}?sslmode=disable"
                 self.store_manager = PostgresStore.from_conn_string(
                     store_uri,
                     index={
@@ -71,6 +71,21 @@ class DevelopmentWorkflow:
                 # 长期记忆
                 self.store.setup()
                 logger.info("store Running in Windows (Sync Mode)")
+            else:
+                self.store_manager  = AsyncPostgresStore.from_conn_string(
+                    store_uri,
+                    index={
+                        "dims": 1024,        # 向量维度
+                        "embed": embed,      # 你的 embedding 模型
+                        "fields": ["$"]      # 对整个内容生成向量（默认即可）
+                    }
+                )
+                self.store = await self.store_manager.__aenter__()
+                # 长期记忆
+                await self.store.setup()
+                # await store.keys()
+                logger.info("Running in Linux (Async Mode)")
+                # return store, store_manager
         except Exception as e:
             logger.error(f"Failed to initialize planner: {e}")
             raise e
@@ -260,5 +275,17 @@ class DevelopmentWorkflow:
         return result
     
 
-_dev_workflow = DevelopmentWorkflow()
-graph =(_dev_workflow.graph.compile(name="New Graph"))
+async def main():
+    _dev_workflow = DevelopmentWorkflow()
+    await _dev_workflow._init_store()
+    _dev_workflow._init_store()
+    _dev_workflow._setup_workflow()
+    graph = _dev_workflow.graph.compile(name="New Graph")
+    return graph
+
+# _dev_workflow = DevelopmentWorkflow()
+# asyncio.run(_dev_workflow._init_store)
+# _dev_workflow._setup_workflow()
+# graph =(_dev_workflow.graph.compile(name="New Graph"))
+
+graph = asyncio.run(main())

@@ -10,22 +10,25 @@ import yaml
 
 from app.api.deps import AsyncSessionDep, CurrentUser
 from app.memory import crud
+from app.schemas.agent_model import AgentListResponse
 from app.schemas.cons_model import MessagesResponse
 from app.schemas.db_model import Agent, AgentCreate, AgentPublic
 
 
 router = APIRouter(
-    prefix="/agent",
-    tags=["agent"],
+    prefix="/agents",
+    tags=["agents"],
     )
 
 
-@router.get("", response_model=List[AgentPublic], summary="获取Agent模板列表")
+@router.get("", response_model=AgentListResponse, summary="获取Agent模板列表")
 async def get_agents(
     session: AsyncSessionDep,
     # current_user: CurrentUser,
     skip: int = Query(default=0, ge=0, description="跳过记录数"),
     limit: int = Query(default=20, ge=1, le=100, description="返回记录数"),
+    name: Optional[str] = Query(None, description="按名称搜索"),
+    status: Optional[str] = Query(None, description="按状态筛选"),
     role: Optional[str] = Query(default=None, description="按角色名称筛选"),
     sort_by: str = Query(default="created_at", description="排序字段"),
     sort_order: str = Query(default="desc", description="排序方向: asc/desc")
@@ -33,9 +36,13 @@ async def get_agents(
     print(f'get_agents')
     agents = await crud.list_agents(
         session=session, user_id="82f9f721-8a60-4173-943e-861f9f90a39c", skip=skip, limit=limit,
+        name=name, status=status,
         role=role, sort_by=sort_by, sort_order=sort_order
     )
-    return agents
+    return AgentListResponse(
+        total=len(agents),
+        items=agents
+    )
 
 
 @router.post("", response_model = AgentPublic, summary="创建Agent模板")

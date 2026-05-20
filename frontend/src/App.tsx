@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 import Home from "@/pages/Home";
 import ChatPage from "@/pages/ChatPage";
+import ConsolePage from "@/pages/ConsolePage";
 import LoginPage from "@/pages/LoginPage";
 import RegisterPage from "@/pages/RegisterPage";
 import { AuthProvider } from '@/contexts/authContext';
@@ -14,15 +15,15 @@ const AppRoutes = () => {
     <Routes>
       {/* 1. 根路径处理：如果已登录，直接去 chat；否则看 Home */}
       <Route path="/" element={
-        isAuthenticated ? <Navigate to="/chat" replace /> : <Home />
+        isAuthenticated ? <Navigate to="/console" replace /> : <Home />
       } />
 
       {/* 2. 登录/注册页处理：如果已登录，没必要再看登录页，直接去 chat */}
       <Route path="/login" element={
-        isAuthenticated ? <Navigate to="/chat" replace /> : <LoginPage />
+        isAuthenticated ? <Navigate to="/console" replace /> : <LoginPage />
       } />
       <Route path="/register" element={
-        isAuthenticated ? <Navigate to="/chat" replace /> : <RegisterPage />
+        isAuthenticated ? <Navigate to="/console" replace /> : <RegisterPage />
       } />
 
       {/* 3. 受保护路由 */}
@@ -30,6 +31,10 @@ const AppRoutes = () => {
         isAuthenticated ? <ChatPage /> : <Navigate to="/login" replace />
       } />
 
+      <Route path="/console" element={
+        isAuthenticated ? <ConsolePage /> : <Navigate to="/login" replace />
+      } />
+      
       <Route path="/home" element={<Home />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

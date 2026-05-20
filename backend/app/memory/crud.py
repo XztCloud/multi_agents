@@ -296,9 +296,16 @@ async def create_agent(session: AsyncSession, agent_create: AgentCreate, user_id
 async def list_agents(
         session: AsyncSession,
         user_id: uuid.UUID, skip: int, limit: int, 
+        name: Optional[str], status: Optional[str],
         role: Optional[str], sort_by: str, sort_order: str
 ) -> List:
-    query = select(Agent)
+    query = select(Agent).where(Agent.owner_id == user_id)
+    if name:
+        query = query.where(Agent.name.contains(name))
+        count_query = count_query.where(Agent.name.contains(name))
+    if status:
+        query = query.where(Agent.status == status)
+        count_query = count_query.where(Agent.status == status)
     if role is not None:
         query = query.where(Agent.role == role)
 

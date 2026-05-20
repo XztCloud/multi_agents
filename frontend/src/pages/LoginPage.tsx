@@ -55,7 +55,8 @@ const LoginPage: React.FC = () => {
         
         // 3. 提示与跳转
         toast.success('Login successful!');
-        navigate('/chat');
+        console.log(`navi to /console`)
+        navigate('/console');
       } catch (err: any) {
         // 4. 错误处理
         console.error("登录错误:", err.message);
@@ -64,21 +65,6 @@ const LoginPage: React.FC = () => {
       } finally {
       setIsLoading(false);
     }
-
-      
-      // smartTr.login(
-      //   email,
-      //   password
-      // ).then(user => (toast.success('Registration successful! Please log in.'),
-      //             setIsAuthenticated(true),
-      //             setUser({ email }),
-      //             localStorage.setItem('user', JSON.stringify({ email })),
-      //             toast.success('Login successful!'),
-      //             navigate('/chat'),
-      //           )
-      // ).catch(err => (console.error("错误:", err.message),
-      //   toast.error('Registration faile! Please check it.'))
-      // );
       
       
     }, 1500);

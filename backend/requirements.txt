@@ -180,3 +180,4 @@ zstandard==0.25.0
 readability-lxml
 ddgs>=9.14.2
 chardet>=5.0
+langchain_anthropic

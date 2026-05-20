@@ -1,0 +1,9 @@
+{
+  "$schema": "https://langgra.ph/schema.json",
+  "dependencies": ["."],
+  "graphs": {
+    "agent": "app/service/langgraph/workflow.py:graph"
+  },
+  "env": "app/service/langgraph/.env",
+  "image_distro": "wolfi"
+}

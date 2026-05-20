@@ -1,4 +1,5 @@
-import type { Conversation, Message } from '@/types/data';
+import type { AgentListResponse, Conversation, Message } from '@/types/data';
+import axios from 'axios'
 
 // 1. 定义数据接口 (与 Python 类对应)
 interface UserBase {
@@ -27,8 +28,16 @@ interface BaseResponse {
     message?: string;
 }
 
+const http = axios.create({
+    baseURL: '/api/v1',
+    timeout: 60000,
+    headers: { 'Content-Type': 'application/json' },
+})
+
 class SmartTrService {
     private baseUrl = 'api/v1';
+
+    
 
     // 提取一个获取 Headers 的私有方法，供所有请求复用
     private getHeaders(extraHeaders: Record<string, string> = {}): Headers {
@@ -104,6 +113,17 @@ class SmartTrService {
     // async createConversation(title: string): Promise<Conversation> {
 
     // }
+
+    async loadAgents(params?: {
+        skip?: number,
+        limit?: number,
+        name?: string,
+        status?: string,
+        role?: string,
+    }): Promise<AgentListResponse> {
+        const res = await http.get('/agents', { params });
+        return res.data as AgentListResponse;
+    }
 
     async loadConversations(
         offset: number = 0,

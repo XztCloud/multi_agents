@@ -4,7 +4,7 @@
 import json
 from pathlib import Path
 import platform
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 import uuid
 from langchain_anthropic import ChatAnthropic
 from langgraph.checkpoint.redis import AsyncRedisSaver
@@ -18,6 +18,7 @@ from app.agent.tools.shell import ShellToolkit
 from app.agent.tools.web import WebFetchToolkit, WebSearchToolkit
 from app.api.routers import project
 from app.config import load_config
+from app.schemas.chat_model import TranslationInfo
 from app.schemas.db_model import Agent, Conversation
 from app.utils import logger
 from app.infra.redis import redis_manager
@@ -165,17 +166,16 @@ Your project path is at: {project_path}
             middleware=[
                 # dynamic_system_prompt,
                 comm_before_model,
-                comm_after_model,
-                # ContextEditingMiddleware(
-                #     edits=[
-                #         ClearToolUsesEdit(
-                #             trigger=int(load_config().agent_config.llm_config.trigger_summary_tokens * 0.7),
-                #             keep=4,
-                #             placeholder="[Tool output omitted for brevity]",
-                #             exclude_tools='read_file'
-                #         ),
-                #     ],
-                # ),
+                ContextEditingMiddleware(
+                    edits=[
+                        ClearToolUsesEdit(
+                            trigger=int(load_config().agent_config.llm_config.trigger_summary_tokens * 0.3),
+                            keep=3,
+                            placeholder="[Tool output omitted for brevity]",
+                            # exclude_tools='read_file'
+                        ),
+                    ],
+                ),
                 SummarizationMiddleware(
                     model=self.summary_model,
                     trigger=("tokens",load_config().agent_config.llm_config.trigger_summary_tokens),
@@ -186,8 +186,9 @@ Your project path is at: {project_path}
                     use_ripgrep=True,
                 ),
                 global_retry, 
-                shell_retry,
+                # shell_retry,
                 TodoListMiddleware(),
+                comm_after_model,
                 # LLMToolSelectorMiddleware(
                 #     model=self.select_tool_model,
                 #     max_tools=8,
@@ -236,12 +237,12 @@ Your project path is at: {project_path}
         )
         self.select_tool_model.bind(response_format={"type": "json_object"})
         self.summary_model = ChatAnthropic(
-            model='deepseek-v4-flash',
+            model='deepseek-v4-pro',
             base_url='https://api.deepseek.com/anthropic',
             api_key='sk-b4cec12f1e2b4923b5513110cd3bdbb9',
             extra_body={
                 "thinking": {
-                    "type": "disabled"  # 开启深度思考模式
+                    "type": "enabled"  # 开启深度思考模式
                 }
             },
         )
@@ -292,9 +293,6 @@ Your project path is at: {project_path}
                 context=runtime_context,
                 config=run_config,
             )
-            # print(f'response is {response}, type is {type(response)}')
-
-            
 
             if response.get('structured_response', None) is not None:
                 return response['structured_response']
@@ -307,3 +305,64 @@ Your project path is at: {project_path}
             logger.error(f'Agent运行出错: {e}')
             raise e
         
+    
+    async def chat(self, 
+            question_info: TranslationInfo, 
+            user_id: uuid.UUID,
+            stream_mode: Literal['updates', 'messages']='updates',
+            ):
+        agent_id = self.agent_info.id
+        thread_id = question_info.pre_fix + str(user_id) + "_" + str(agent_id) + "_"  + str(question_info.conversation_id) 
+        logger.info(f'thread_id: {thread_id}')
+
+        run_config = RunnableConfig(
+            configurable={"thread_id": thread_id}
+        )
+        try:
+            async for item in self.agent.astream(
+                {
+                    "messages":[HumanMessage(content=question_info.original_text)],
+                },
+                stream_mode=[stream_mode, 'custom'],
+                context={
+                    'expect_style': question_info.target_style,
+                    'checkpointer': self.checkpointer,
+                    'conversation_id': question_info.conversation_id,
+                    'user_id': user_id,
+                },
+                config=run_config,
+                version="v2", # v2 降级，防止Type is not msgpack serializable: Send
+            ):
+                # print(f'item is {item}, type is {type(item)}')
+                
+                event_type = item.get('type')
+                if event_type == 'updates':
+                    pass
+                elif event_type == 'messages':
+                    data = item.get("data")
+                    if isinstance(data, tuple) and len(data) > 0:
+                        chunk = data[0]
+                        if isinstance(chunk, AIMessageChunk):
+                            content = chunk.content
+                            if isinstance(content, str):
+                                yield content
+
+                            elif isinstance(content, list):
+                                for part in content:
+                                    if isinstance(part, dict):
+                                        text = part.get("text")
+                                        if text:
+                                            yield text
+
+                            else:
+                                yield ''
+                        else:
+                            logger.warning(f'chunk is not AIMessageChunk, check it.')
+                elif event_type == 'custom':
+                    custom_data = item.get("data")
+                    print(f'custom_data: {custom_data}')
+                    yield f"\n{custom_data}"
+                yield ''
+        except Exception as e:
+            logger.error(f"Execution Error: {e}") # 这里会显示具体的错误信息，如 "Access Denied" 或 "File not found"
+            raise e

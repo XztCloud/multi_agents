@@ -77,7 +77,7 @@ class User(UserBase, table=True):
         sa_type=DateTime(timezone=True),  # type: ignore
     )
     cons: list["Conversation"] = Relationship(back_populates="owner", cascade_delete=True)
-    # agents: list["Agent"] = Relationship(back_populates="owner", cascade_delete=True)
+    agents: list["Agent"] = Relationship(back_populates="owner", cascade_delete=True)
     projects: list["Project"] = Relationship(back_populates="owner", cascade_delete=True)
 
 
@@ -285,10 +285,10 @@ class Agent(AgentBase, table=True):
     timeout_seconds: int = Field(default=300, ge=10, le=3600, description="超时时间(秒)")
     retry_count: int = Field(default=3, ge=0, le=10, description="重试次数")
 
-    # owner_id: uuid.UUID = Field(
-    #     foreign_key="user.id", nullable=False, ondelete="CASCADE"
-    # )
-    # owner: User | None = Relationship(back_populates="agents")
+    owner_id: uuid.UUID = Field(
+        foreign_key="user.id", nullable=False, ondelete="CASCADE"
+    )
+    owner: User | None = Relationship(back_populates="agents")
 
 
     def get_tools_list(self) -> List[str]:
@@ -357,3 +357,4 @@ class Project(ProjectBase, table=True):
     
     def set_agents_info_list(self, agents_info: List[Dict[str, Any]]):
         self.agents_info = json.dumps(agents_info, ensure_ascii=False)
+
