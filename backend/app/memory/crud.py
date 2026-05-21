@@ -321,7 +321,8 @@ async def list_agents(
     query = query.offset(skip).limit(limit)
     result = await session.execute(query)
     agents =  list(result.scalars().all())
-    return [AgentPublic(**agent.model_dump()) for agent in agents]
+    # return [AgentPublic(**agent.model_dump()) for agent in agents]
+    return agents
 
 async def get_agent_by_name(
         session: AsyncSession,

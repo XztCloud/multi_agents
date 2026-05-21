@@ -1,4 +1,4 @@
-import type { AgentListResponse, Conversation, Message } from '@/types/data';
+import type { AgentCreate, AgentListResponse, Conversation, Message } from '@/types/data';
 import axios from 'axios'
 
 // 1. 定义数据接口 (与 Python 类对应)
@@ -121,8 +121,45 @@ class SmartTrService {
         status?: string,
         role?: string,
     }): Promise<AgentListResponse> {
-        const res = await http.get('/agents', { params });
-        return res.data as AgentListResponse;
+
+        //  const params = new URLSearchParams({
+        //         offset: offset.toString(),
+        //         limit: limit.toString()
+        //     });
+            // 使用封装好的this.request
+        const response = await this.request<any>(`${this.baseUrl}/agents?${params}`);
+
+        // const res = await http.get('/agents', { params });
+        console.log(`loadAgents response is `, response)
+        
+        return response as AgentListResponse;
+    }
+
+    async createAgent(createAgent: AgentCreate): Promise<boolean> {
+        try{
+            // const payload = {
+            //     ...createAgent,
+            //     tools: createAgent.tools ? JSON.stringify(createAgent.tools) : "[]",
+            //     skills: createAgent.skills ? JSON.stringify(createAgent.skills) : "[]"
+            // };
+
+            const response = await this.post(
+                `${this.baseUrl}/agents`, 
+                createAgent
+            )
+            console.log(`create_agent response is ${response}`)
+            return true
+        } catch (err) {
+            // 统一错误处理，抛出自定义信息
+            const errorMsg = err instanceof Error 
+                ? `加载对话列表失败：${err.message}` 
+                : '加载对话列表失败：未知错误';
+            console.error(errorMsg);
+            // throw new Error(errorMsg); // 抛出错误，让组件层捕获
+            return false
+        }
+
+       
     }
 
     async loadConversations(

@@ -228,6 +228,7 @@ def create_app(config: Config) -> FastAPI:
                 },
             )
         else:
+            logger.info(f"Validation error on {request.url.path}: {exc.errors()}")
             # For other endpoints, return the default FastAPI validation error
             return JSONResponse(status_code=422, content={"detail": exc.errors()})
 

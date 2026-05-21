@@ -58,8 +58,8 @@ export interface Agent {
   timeout_seconds: number
   retry_count: number
   system_prompt: string | null
-  tools: string[]
-  skills: string[]
+  tools: string
+  skills: string
   created_at: string
   updated_at: string
 }
@@ -86,8 +86,8 @@ export interface AgentCreate {
   timeout_seconds?: number
   retry_count?: number
   system_prompt?: string
-  tools?: string[]
-  skills?: string[]
+  tools?: string
+  skills?: string
 }
 
 export interface AgentUpdate extends Partial<AgentCreate> {}

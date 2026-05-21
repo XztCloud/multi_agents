@@ -6,9 +6,9 @@ from typing import List
 
 from pydantic import BaseModel
 
-from app.schemas.db_model import AgentPublic
+from app.schemas.db_model import Agent, AgentPublic
 
 
 class AgentListResponse(BaseModel):
     total: int
-    items: List[AgentPublic]
+    items: List[Agent]

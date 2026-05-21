@@ -13,12 +13,12 @@ const AppRoutes = () => {
 
   return (
     <Routes>
-      {/* 1. 根路径处理：如果已登录，直接去 chat；否则看 Home */}
+      {/* 1. 根路径处理：如果已登录，直接去 console；否则看 Home */}
       <Route path="/" element={
         isAuthenticated ? <Navigate to="/console" replace /> : <Home />
       } />
 
-      {/* 2. 登录/注册页处理：如果已登录，没必要再看登录页，直接去 chat */}
+      {/* 2. 登录/注册页处理：如果已登录，没必要再看登录页，直接去 console */}
       <Route path="/login" element={
         isAuthenticated ? <Navigate to="/console" replace /> : <LoginPage />
       } />
